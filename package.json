@@ -1,0 +1,27 @@
+{
+  "name": "data-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "install:all": "pnpm install",
+    "migrate": "pnpm --filter @data-gateway/api migrate",
+    "test": "pnpm --filter './apps/*' --filter './packages/*' test",
+    "test:security": "pnpm --filter @data-gateway/api test:security",
+    "typecheck": "pnpm --filter './apps/*' --filter './packages/*' typecheck",
+    "lint": "pnpm --filter './apps/*' --filter './packages/*' lint",
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "build": "pnpm --filter './packages/*' build && pnpm --filter './apps/*' build"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.57.0",
+    "eslint-plugin-import": "^2.29.1",
+    "prettier": "^3.2.5",
+    "typescript": "^5.4.5"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=10.0.0"
+  }
+}

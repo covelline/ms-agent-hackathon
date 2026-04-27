@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Allow esbuild (used by vite) to run its post-install script
+onlyBuiltDependencies:
+  - esbuild
