@@ -1,5 +1,5 @@
 import type { LLMProvider } from '../llm/provider.js'
-import type { LLMMessage, LLMTool, LLMToolResult } from '@data-gateway/shared'
+import type { LLMContentBlock, LLMMessage, LLMTool } from '@data-gateway/shared'
 import { googleSheetsProxy } from '../proxy/google-sheets.js'
 import { logger } from '../logger.js'
 import type { DecisionRequest } from './types.js'
@@ -92,14 +92,13 @@ async function executeTool(
       })
       return res.data
     } else if (toolName === 'read_notion') {
-      const notionReq = {
+      const res = await googleSheetsProxy.call({
         service: 'notion',
         method: 'GET',
         path: '/v1/pages',
         userId: request.userId,
         ...(input.teamspace !== undefined ? { query: { teamspace: input.teamspace } } : {}),
-      }
-      const res = await googleSheetsProxy.call(notionReq)
+      })
       return res.data
     }
     return { error: 'unknown tool' }
@@ -135,61 +134,44 @@ export async function stage3GatherContext(
       system: SYSTEM_PROMPT,
       messages,
       tools: CONTEXT_TOOLS,
-      maxTokens: 512,
+      maxTokens: 1024,
     })
     llmCalls++
 
-    // tool_use がなければ終了
+    if (response.content) {
+      summary = response.content
+    }
+
+    // No tool_use → LLM decided it has enough context
     if (!response.toolUse || response.toolUse.length === 0) {
-      summary = response.content ?? '文脈収集完了'
       break
     }
 
-    // ツールを実行して結果を収集
-    const toolResults: LLMToolResult[] = []
+    // Append assistant turn with the FULL content blocks (text + tool_use).
+    // This is required by the Anthropic API: the tool_result in the next user
+    // message must reference a tool_use block in the immediately preceding
+    // assistant message.
+    messages.push({ role: 'assistant', content: response.rawBlocks })
+
+    // Execute all tools and build tool_result blocks
+    const toolResultBlocks: LLMContentBlock[] = []
     for (const tu of response.toolUse) {
-      const input = tu.input as ToolInput
-      const result = await executeTool(tu.name, input, request)
+      const result = await executeTool(tu.name, tu.input as ToolInput, request)
 
-      // 収集データを格納
-      if (tu.name === 'read_calendar') {
-        gathered.calendar = result
-      } else if (tu.name === 'read_slack') {
-        gathered.slack = result
-      } else if (tu.name === 'read_notion') {
-        gathered.notion = result
-      }
+      if (tu.name === 'read_calendar') gathered.calendar = result
+      else if (tu.name === 'read_slack') gathered.slack = result
+      else if (tu.name === 'read_notion') gathered.notion = result
 
-      toolResults.push({ toolUseId: tu.id, content: JSON.stringify(result) })
+      toolResultBlocks.push({
+        type: 'tool_result',
+        tool_use_id: tu.id,
+        content: JSON.stringify(result),
+      })
     }
 
-    // アシスタントの tool_use メッセージを会話に追加
-    // AnthropicProvider は toolResults を別途 user メッセージとして追加するので
-    // ここでは assistant の応答内容を messages に追加し、次のループで toolResults を渡す
-    messages.push({
-      role: 'assistant',
-      content: response.content ?? '',
-    })
-
-    // tool results を持つ次のターンを実行
-    const followUp = await llm.complete({
-      system: SYSTEM_PROMPT,
-      messages,
-      tools: CONTEXT_TOOLS,
-      toolResults,
-      maxTokens: 256,
-    })
-    llmCalls++
-
-    summary = followUp.content ?? '文脈収集完了'
-
-    if (!followUp.toolUse || followUp.toolUse.length === 0) {
-      break
-    }
-
-    // さらにツール呼び出しがある場合は会話を継続
-    messages.push({ role: 'user', content: toolResults.map((r) => r.content).join('\n') })
-    messages.push({ role: 'assistant', content: followUp.content ?? '' })
+    // Append user turn with tool results
+    messages.push({ role: 'user', content: toolResultBlocks })
+    // Next iteration: LLM sees the full conversation and decides whether to call more tools or finish
   }
 
   return {

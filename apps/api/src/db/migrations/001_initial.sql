@@ -21,8 +21,9 @@ CREATE TABLE IF NOT EXISTS api_keys (
 CREATE TABLE IF NOT EXISTS policies (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  policy_yaml TEXT NOT NULL,
-  policy_json JSONB NOT NULL,
+  policy_text TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  display_name TEXT,
   version INT NOT NULL DEFAULT 1,
   active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()

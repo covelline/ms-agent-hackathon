@@ -1,4 +1,4 @@
-import type { ParsedUserPolicy } from '../policy/schema.js'
+import type { ParsedPolicy } from '../policy/schema.js'
 import type { LLMProvider } from '../llm/provider.js'
 import type { DecisionRequest, IntermediateOutcome } from './types.js'
 import type { ContextGatherResult } from './stage3-context.js'
@@ -20,13 +20,13 @@ interface Stage4Result {
 
 export async function stage4FinalDecision(
   request: DecisionRequest,
-  policy: ParsedUserPolicy | null,
+  policy: ParsedPolicy | null,
   context: ContextGatherResult,
   llm: LLMProvider,
 ): Promise<Stage4Result> {
-  const servicePolicy = policy?.services[request.service]
-  const denyRules = servicePolicy?.deny ?? []
-  const escalateRules = servicePolicy?.escalate ?? []
+  const policySection = policy?.policyText
+    ? `ポリシー:\n${policy.policyText}`
+    : 'ポリシーが設定されていません。デフォルト動作: エスカレーション'
 
   const userMessage = `
 ユーザー: ${request.userEmail}
@@ -40,9 +40,7 @@ export async function stage4FinalDecision(
 - Notion: ${JSON.stringify(context.notionContext)}
 - サマリ: ${context.summary}
 
-ポリシー(deny): ${JSON.stringify(denyRules)}
-ポリシー(escalate): ${JSON.stringify(escalateRules)}
-期待されるコンテキスト: ${JSON.stringify(policy?.expected_context ?? {})}
+${policySection}
 `.trim()
 
   const response = await llm.complete({

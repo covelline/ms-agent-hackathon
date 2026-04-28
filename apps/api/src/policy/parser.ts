@@ -1,32 +1,33 @@
+import matter from 'gray-matter'
+
 import { ValidationError } from '@data-gateway/shared'
 
-import * as yaml from 'js-yaml'
-
 import { sql } from '../db/client.js'
-import {
-  PolicyDocumentSchema,
-  type ParsedPolicyDocument,
-  type ParsedUserPolicy,
-} from './schema.js'
+import type { ParsedPolicy } from './schema.js'
 
-export function parsePolicyYaml(yamlString: string): ParsedPolicyDocument {
-  let raw: unknown
+export function parsePolicyMarkdown(text: string): ParsedPolicy {
+  let parsed: ReturnType<typeof matter>
   try {
-    raw = yaml.load(yamlString)
+    parsed = matter(text)
   } catch (err) {
-    throw new ValidationError(`Invalid YAML: ${String(err)}`)
+    throw new ValidationError(`Failed to parse policy front matter: ${String(err)}`)
   }
 
-  const result = PolicyDocumentSchema.safeParse(raw)
-  if (!result.success) {
-    throw new ValidationError(`Policy validation failed: ${result.error.message}`)
+  const subject = parsed.data['subject'] as string | undefined
+  if (!subject || typeof subject !== 'string') {
+    throw new ValidationError('Policy front matter must include a valid "subject" field')
   }
-  return result.data
+
+  return {
+    subject,
+    displayName: (parsed.data['display_name'] as string | undefined) ?? null,
+    policyText: parsed.content.trim(),
+  }
 }
 
-export async function getUserPolicy(userId: string): Promise<ParsedUserPolicy | null> {
+export async function getUserPolicy(userId: string): Promise<ParsedPolicy | null> {
   const rows = await sql`
-    SELECT policy_json
+    SELECT policy_text, subject, display_name
     FROM policies
     WHERE user_id = ${userId}
       AND active = true
@@ -36,9 +37,9 @@ export async function getUserPolicy(userId: string): Promise<ParsedUserPolicy | 
   const row = rows[0]
   if (!row) return null
 
-  const doc = PolicyDocumentSchema.safeParse(row['policy_json'])
-  if (!doc.success) return null
-
-  // policy_json には policies 配列があるので最初のものを返す
-  return doc.data.policies[0] ?? null
+  return {
+    subject: row['subject'] as string,
+    displayName: (row['display_name'] as string | null) ?? null,
+    policyText: row['policy_text'] as string,
+  }
 }

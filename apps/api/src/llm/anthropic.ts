@@ -3,54 +3,61 @@ import type {
   Tool,
   ToolResultBlockParam,
   ToolUseBlock,
+  ToolUseBlockParam,
   ToolsBetaMessageParam,
 } from '@anthropic-ai/sdk/resources/beta/tools/messages'
-import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
-import type { LLMMessage, LLMTool, LLMToolResult, LLMResponse } from '@data-gateway/shared'
+import type { TextBlockParam } from '@anthropic-ai/sdk/resources/messages'
+import type { LLMContentBlock, LLMMessage, LLMTool, LLMToolResult, LLMResponse } from '@data-gateway/shared'
 import type { LLMProvider } from './provider.js'
 
 const DEFAULT_MODEL = process.env['ANTHROPIC_MODEL'] ?? 'claude-sonnet-4-6'
 const DEFAULT_MAX_TOKENS = 1024
 
-function toLLMResponse(
-  content: Array<TextBlock | ToolUseBlock>,
-  stopReason: string | null,
-): LLMResponse {
-  const textBlocks = content.filter((b): b is TextBlock => b.type === 'text')
-  const toolUseBlocks = content.filter((b): b is ToolUseBlock => b.type === 'tool_use')
+function toSDKMessages(messages: LLMMessage[], toolResults?: LLMToolResult[]): ToolsBetaMessageParam[] {
+  const sdkMessages: ToolsBetaMessageParam[] = messages.map((m) => {
+    if (typeof m.content === 'string') {
+      return { role: m.role, content: m.content }
+    }
+    const blocks = m.content.map((b): TextBlockParam | ToolUseBlockParam | ToolResultBlockParam => {
+      if (b.type === 'text') return { type: 'text', text: b.text }
+      if (b.type === 'tool_use') return { type: 'tool_use', id: b.id, name: b.name, input: b.input }
+      return {
+        type: 'tool_result',
+        tool_use_id: b.tool_use_id,
+        content: [{ type: 'text', text: b.content }],
+      }
+    })
+    return { role: m.role, content: blocks }
+  })
 
-  return {
-    content: textBlocks.map((b) => b.text).join('') || null,
-    toolUse:
-      toolUseBlocks.length > 0
-        ? toolUseBlocks.map((b) => ({
-            id: b.id,
-            name: b.name,
-            input: b.input as Record<string, unknown>,
-          }))
-        : null,
-    stopReason: stopReason ?? 'end_turn',
+  if (toolResults && toolResults.length > 0) {
+    sdkMessages.push({
+      role: 'user',
+      content: toolResults.map((r): ToolResultBlockParam => ({
+        type: 'tool_result',
+        tool_use_id: r.toolUseId,
+        content: [{ type: 'text', text: r.content }],
+      })),
+    })
   }
+
+  return sdkMessages
 }
 
 function toSDKTools(tools: LLMTool[]): Tool[] {
   return tools.map((t) => ({
     name: t.name,
     description: t.description,
-    input_schema: {
-      type: 'object' as const,
-      ...t.inputSchema,
-    },
+    input_schema: { type: 'object' as const, ...t.inputSchema },
   }))
 }
 
-function toToolResultMessages(toolResults: LLMToolResult[]): ToolsBetaMessageParam {
-  const resultBlocks: ToolResultBlockParam[] = toolResults.map((r) => ({
-    type: 'tool_result',
-    tool_use_id: r.toolUseId,
-    content: [{ type: 'text', text: r.content }],
-  }))
-  return { role: 'user', content: resultBlocks }
+function toRawBlocks(content: Array<{ type: string } & Record<string, unknown>>): LLMContentBlock[] {
+  return content.map((b): LLMContentBlock => {
+    if (b['type'] === 'text') return { type: 'text', text: b['text'] as string }
+    const tu = b as unknown as ToolUseBlock
+    return { type: 'tool_use', id: tu.id, name: tu.name, input: tu.input as Record<string, unknown> }
+  })
 }
 
 export class AnthropicProvider implements LLMProvider {
@@ -69,24 +76,13 @@ export class AnthropicProvider implements LLMProvider {
   }): Promise<LLMResponse> {
     const { system, messages, tools, toolResults, maxTokens = DEFAULT_MAX_TOKENS } = params
 
-    const sdkMessages: ToolsBetaMessageParam[] = messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }))
+    const sdkMessages = toSDKMessages(messages, toolResults)
+    const sdkTools = tools && tools.length > 0 ? toSDKTools(tools) : undefined
 
-    if (toolResults && toolResults.length > 0) {
-      sdkMessages.push(toToolResultMessages(toolResults))
-    }
-
-    // Use beta tools endpoint when tools are defined.
-    // For system prompt caching we pass an array with cache_control via
-    // an untyped override — SDK v0.20.9 only accepts string for `system`,
-    // but the underlying API supports the array form.
+    // System prompt caching via untyped override (SDK expects string but API accepts array)
     const systemWithCache = [
       { type: 'text', text: system, cache_control: { type: 'ephemeral' } },
     ] as unknown as string
-
-    const sdkTools = tools && tools.length > 0 ? toSDKTools(tools) : undefined
 
     const response = await this.client.beta.tools.messages.create({
       model: DEFAULT_MODEL,
@@ -96,6 +92,24 @@ export class AnthropicProvider implements LLMProvider {
       ...(sdkTools ? { tools: sdkTools } : {}),
     })
 
-    return toLLMResponse(response.content, response.stop_reason)
+    const rawBlocks = toRawBlocks(response.content as unknown as Array<{ type: string } & Record<string, unknown>>)
+
+    const textContent = response.content
+      .filter((b) => b.type === 'text')
+      .map((b) => (b as { type: 'text'; text: string }).text)
+      .join('') || null
+
+    const toolUseBlocks = response.content.filter(
+      (b): b is ToolUseBlock => b.type === 'tool_use',
+    )
+
+    return {
+      content: textContent,
+      toolUse: toolUseBlocks.length > 0
+        ? toolUseBlocks.map((b) => ({ id: b.id, name: b.name, input: b.input as Record<string, unknown> }))
+        : null,
+      stopReason: response.stop_reason ?? 'end_turn',
+      rawBlocks,
+    }
   }
 }

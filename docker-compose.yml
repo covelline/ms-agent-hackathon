@@ -25,6 +25,10 @@ services:
       DATABASE_URL: postgres://dg_user:dg_password@postgres:5432/data_gateway
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       GOOGLE_SHEETS_ID: ${GOOGLE_SHEETS_ID:-}
+      SHEETS_GID_SLACK: ${SHEETS_GID_SLACK:-0}
+      SHEETS_GID_NOTION: ${SHEETS_GID_NOTION:-1}
+      SHEETS_GID_CALENDAR: ${SHEETS_GID_CALENDAR:-2}
+      SHEETS_GID_CUSTOMER_DB: ${SHEETS_GID_CUSTOMER_DB:-3}
       API_KEY_SALT: ${API_KEY_SALT:-change-me}
       NODE_ENV: development
     depends_on:

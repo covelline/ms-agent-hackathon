@@ -1,91 +1,60 @@
 import { describe, it, expect } from 'vitest'
-import { parsePolicyYaml } from '../src/policy/parser.js'
+import { parsePolicyMarkdown } from '../src/policy/parser.js'
 
-const VALID_POLICY_YAML = `
-version: "1.0"
-policies:
-  - subject: alice@example.com
-    display_name: "Alice"
-    services:
-      slack:
-        deny:
-          - 他人のDMを取得しない
-        escalate:
-          - 顧客名を含むメッセージは確認
-defaults:
-  decision_base: service_rbac
-  decision_when_uncertain: escalate
-  context_gathering:
-    enabled: true
-    sources: [calendar, slack]
-    max_steps: 5
-    timeout_seconds: 30
-  drift_detection: true
-  log_all_decisions: true
+const VALID_POLICY_MD = `---
+subject: alice@example.com
+display_name: Alice
+---
+
+# 人物像と業務範囲
+
+Aliceはシニアメンバーとして業務に携わっている。
+
+# 絶対NG
+
+- 他人のDMを取得しない
+
+# 要確認(escalate)
+
+- 顧客名を含むメッセージは確認
 `
 
-describe('parsePolicyYaml', () => {
-  it('有効なポリシーYAMLをパースできる', () => {
-    const doc = parsePolicyYaml(VALID_POLICY_YAML)
-    expect(doc.version).toBe('1.0')
-    expect(doc.policies).toHaveLength(1)
-    expect(doc.policies[0]?.subject).toBe('alice@example.com')
+describe('parsePolicyMarkdown', () => {
+  it('有効なポリシーMarkdownをパースできる', () => {
+    const policy = parsePolicyMarkdown(VALID_POLICY_MD)
+    expect(policy.subject).toBe('alice@example.com')
+    expect(policy.displayName).toBe('Alice')
   })
 
-  it('deny ルールが正しくパースされる', () => {
-    const doc = parsePolicyYaml(VALID_POLICY_YAML)
-    const slackPolicy = doc.policies[0]?.services['slack']
-    expect(slackPolicy?.deny).toContain('他人のDMを取得しない')
+  it('policyText にMarkdown本文が含まれる', () => {
+    const policy = parsePolicyMarkdown(VALID_POLICY_MD)
+    expect(policy.policyText).toContain('人物像と業務範囲')
+    expect(policy.policyText).toContain('他人のDMを取得しない')
   })
 
-  it('escalate ルールが正しくパースされる', () => {
-    const doc = parsePolicyYaml(VALID_POLICY_YAML)
-    const slackPolicy = doc.policies[0]?.services['slack']
-    expect(slackPolicy?.escalate).toContain('顧客名を含むメッセージは確認')
-  })
+  it('display_name が省略された場合は null になる', () => {
+    const md = `---
+subject: bob@example.com
+---
 
-  it('defaults がパースされる', () => {
-    const doc = parsePolicyYaml(VALID_POLICY_YAML)
-    expect(doc.defaults?.decision_when_uncertain).toBe('escalate')
-    expect(doc.defaults?.context_gathering.enabled).toBe(true)
-  })
+# 絶対NG
 
-  it('不正なYAMLで ValidationError をスローする', () => {
-    expect(() => parsePolicyYaml('invalid: yaml: : :')).toThrow()
-  })
-
-  it('subjectが無効なメールアドレスで ValidationError をスローする', () => {
-    const badYaml = `
-version: "1.0"
-policies:
-  - subject: not-an-email
-    services: {}
+- 何か
 `
-    expect(() => parsePolicyYaml(badYaml)).toThrow()
+    const policy = parsePolicyMarkdown(md)
+    expect(policy.subject).toBe('bob@example.com')
+    expect(policy.displayName).toBeNull()
   })
 
-  it('サービスポリシーがない場合でもパースできる', () => {
-    const yaml = `
-version: "1.0"
-policies:
-  - subject: bob@example.com
-    services: {}
-`
-    const doc = parsePolicyYaml(yaml)
-    expect(doc.policies[0]?.subject).toBe('bob@example.com')
-  })
+  it('subject がない場合は ValidationError をスローする', () => {
+    const md = `---
+display_name: No Subject
+---
 
-  it('deny が省略された場合はデフォルト空配列になる', () => {
-    const yaml = `
-version: "1.0"
-policies:
-  - subject: carol@example.com
-    services:
-      notion:
-        escalate:
-          - 何か確認
+# 絶対NG
+
+- 何か
 `
-    const doc = parsePolicyYaml(yaml)
-    expect(doc.policies[0]?.services['notion']?.deny).toEqual([])
+    expect(() => parsePolicyMarkdown(md)).toThrow()
   })
 })

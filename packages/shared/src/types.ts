@@ -147,9 +147,14 @@ export interface ProxyResponse {
   data: unknown
 }
 
+export type LLMContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'tool_result'; tool_use_id: string; content: string }
+
 export type LLMMessage =
-  | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string }
+  | { role: 'user'; content: string | LLMContentBlock[] }
+  | { role: 'assistant'; content: string | LLMContentBlock[] }
 
 export interface LLMTool {
   name: string
@@ -166,4 +171,6 @@ export interface LLMResponse {
   content: string | null
   toolUse: Array<{ id: string; name: string; input: Record<string, unknown> }> | null
   stopReason: 'end_turn' | 'tool_use' | 'max_tokens' | string
+  /** Full content blocks from the assistant turn — use these when appending the assistant message to the conversation history in agentic loops. */
+  rawBlocks: LLMContentBlock[]
 }

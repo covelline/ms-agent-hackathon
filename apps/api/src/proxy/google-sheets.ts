@@ -6,12 +6,51 @@ import type { ProxyRequest, ProxyResponse } from './types.js'
 
 type Row = Record<string, string>
 
+function parseCsvRow(line: string): string[] {
+  const fields: string[] = []
+  let i = 0
+  while (i <= line.length) {
+    if (i === line.length) {
+      fields.push('')
+      break
+    }
+    if (line[i] === '"') {
+      i++ // skip opening quote
+      let field = ''
+      while (i < line.length) {
+        if (line[i] === '"' && line[i + 1] === '"') {
+          field += '"'
+          i += 2
+        } else if (line[i] === '"') {
+          i++ // skip closing quote
+          break
+        } else {
+          field += line[i++]
+        }
+      }
+      fields.push(field)
+      if (line[i] === ',') i++ // skip separator
+    } else {
+      const end = line.indexOf(',', i)
+      if (end === -1) {
+        fields.push(line.slice(i).trim())
+        break
+      }
+      fields.push(line.slice(i, end).trim())
+      i = end + 1
+    }
+  }
+  return fields
+}
+
 function parseCsv(csvText: string): Row[] {
-  const lines = csvText.trim().split('\n')
+  // Strip BOM that Google Sheets adds to CSV exports
+  const text = csvText.replace(/^﻿/, '').trim()
+  const lines = text.split(/\r?\n/)
   if (lines.length < 2) return []
-  const headers = (lines[0] ?? '').split(',').map(h => h.trim().replace(/^"|"$/g, ''))
-  return lines.slice(1).map(line => {
-    const values = line.split(',').map(v => v.trim().replace(/^"|"$/g, ''))
+  const headers = parseCsvRow(lines[0] ?? '').map(h => h.trim())
+  return lines.slice(1).filter(line => line.trim() !== '').map(line => {
+    const values = parseCsvRow(line)
     const row: Row = {}
     headers.forEach((h, i) => {
       row[h] = values[i] ?? ''
@@ -89,7 +128,17 @@ export class GoogleSheetsProxy {
     }
 
     const rows = parseCsv(csvText)
-    const filtered = filterRows(rows, req.query)
+
+    // Extract query params from path (e.g. /conversations.history?channel=general)
+    // and merge with explicit req.query (explicit takes precedence)
+    const pathQuery = req.path.includes('?')
+      ? Object.fromEntries(new URLSearchParams(req.path.split('?')[1] ?? ''))
+      : {}
+    const effectiveQuery = Object.keys(req.query ?? {}).length > 0
+      ? req.query
+      : Object.keys(pathQuery).length > 0 ? pathQuery : undefined
+
+    const filtered = filterRows(rows, effectiveQuery)
     const data = formatResponse(req.service, filtered)
 
     return { status: 200, data }
