@@ -16,7 +16,10 @@ INSERT INTO api_keys (user_id, key_hash, key_prefix) VALUES
    'dg_demo_bob'),
   ('00000000-0000-0000-0000-000000000003',
    encode(digest('dg_demo_carol_c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6', 'sha256'), 'hex'),
-   'dg_demo_carol')
+   'dg_demo_carol'),
+  ('00000000-0000-0000-0000-000000000004',
+   encode(digest('dg_demo_admin_d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1', 'sha256'), 'hex'),
+   'dg_demo_admin')
 ON CONFLICT DO NOTHING;
 
 -- Demo policy YAML for alice
