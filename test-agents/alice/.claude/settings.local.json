@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__data-gateway__data_gateway_proxy"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": false
+  }
+}
